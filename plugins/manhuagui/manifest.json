@@ -1,0 +1,168 @@
+{
+  "$schema": "https://unpkg.com/flare-plugin-sdk@0.1.0-beta.14/skill/flare-plugin/manifest.schema.json",
+  "schemaVersion": 1,
+  "apiVersion": 2,
+  "id": "moe.tlaster.manhuagui",
+  "version": "0.1.0",
+  "defaultLocale": "zh-CN",
+  "name": { "key": "plugin.name", "fallback": "漫画柜" },
+  "description": {
+    "key": "plugin.description",
+    "fallback": "漫画柜 (Manhuagui) 只读漫画源，支持游客浏览、榜单、搜索、分类标签与章节阅读"
+  },
+  "permissions": {
+    "mediaNetwork": true,
+    "httpOrigins": [
+      "https://www.manhuagui.com",
+      "https://tw.manhuagui.com",
+      "https://www.mhgui.com",
+      "https://tw.mhgui.com"
+    ]
+  },
+  "settings": {
+    "entry": "settings/index.html",
+    "bridgeVersion": 1
+  },
+  "platform": {
+    "id": "Manhuagui",
+    "name": { "key": "platform.name", "fallback": "漫画柜" },
+    "description": {
+      "key": "platform.description",
+      "fallback": "浏览与阅读漫画柜 (Manhuagui) 漫画作品"
+    },
+    "guest": {
+      "enabled": true,
+      "origin": "https://www.manhuagui.com"
+    },
+    "recommendedOrigins": [
+      {
+        "origin": "https://www.manhuagui.com",
+        "name": { "key": "origin.main", "fallback": "漫画柜 主站（简体）" },
+        "description": { "key": "origin.main.desc", "fallback": "www.manhuagui.com" }
+      },
+      {
+        "origin": "https://tw.manhuagui.com",
+        "name": { "key": "origin.tw", "fallback": "漫画柜 台湾站（繁體）" },
+        "description": { "key": "origin.tw.desc", "fallback": "tw.manhuagui.com" }
+      },
+      {
+        "origin": "https://www.mhgui.com",
+        "name": { "key": "origin.mirrorMain", "fallback": "漫画柜 备用主站（简体）" },
+        "description": { "key": "origin.mirrorMain.desc", "fallback": "www.mhgui.com" }
+      },
+      {
+        "origin": "https://tw.mhgui.com",
+        "name": { "key": "origin.mirrorTw", "fallback": "漫画柜 备用台湾站（繁體）" },
+        "description": { "key": "origin.mirrorTw.desc", "fallback": "tw.mhgui.com" }
+      }
+    ],
+    "allowCustomOrigin": false,
+    "showGalleryContent": true,
+    "capabilities": {
+      "flare.datasource.timeline/v1": {
+        "operations": {
+          "page": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.timeline-page/v1": {
+        "operations": {
+          "load": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.search/v1": {
+        "operations": {
+          "posts": { "directions": ["refresh", "older"] },
+          "discoverPosts": { "directions": ["refresh", "older"] },
+          "searchPage": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.manga/v1": {
+        "operations": {
+          "detail": {},
+          "pages": {},
+          "pageImage": {}
+        }
+      }
+    },
+    "timelines": [
+      {
+        "id": "popular",
+        "title": { "key": "timeline.popular", "fallback": "人气最旺" },
+        "icon": "Featured",
+        "display": "Grid",
+        "parameters": { "feed": "view" },
+        "defaultForNewAccount": true
+      },
+      {
+        "id": "latest",
+        "title": { "key": "timeline.latest", "fallback": "最新更新" },
+        "icon": "Home",
+        "display": "Grid",
+        "parameters": { "feed": "update" }
+      },
+      {
+        "id": "newest",
+        "title": { "key": "timeline.newest", "fallback": "最新发布" },
+        "icon": "World",
+        "display": "Grid",
+        "parameters": { "feed": "index" }
+      },
+      {
+        "id": "rate",
+        "title": { "key": "timeline.rate", "fallback": "评分最高" },
+        "icon": "Heart",
+        "display": "Grid",
+        "parameters": { "feed": "rate" }
+      },
+      {
+        "id": "ongoing",
+        "title": { "key": "timeline.ongoing", "fallback": "连载中" },
+        "icon": "Channel",
+        "display": "Grid",
+        "parameters": { "feed": "lianzai" }
+      },
+      {
+        "id": "finished",
+        "title": { "key": "timeline.finished", "fallback": "已完结" },
+        "icon": "Bookmark",
+        "display": "Grid",
+        "parameters": { "feed": "wanjie" }
+      },
+      {
+        "id": "rank_day",
+        "title": { "key": "timeline.rankDay", "fallback": "日排行" },
+        "icon": "Local",
+        "display": "List",
+        "parameters": { "feed": "rank_day" }
+      },
+      {
+        "id": "rank_week",
+        "title": { "key": "timeline.rankWeek", "fallback": "周排行" },
+        "icon": "Local",
+        "display": "List",
+        "parameters": { "feed": "rank_week" }
+      },
+      {
+        "id": "rank_month",
+        "title": { "key": "timeline.rankMonth", "fallback": "月排行" },
+        "icon": "Local",
+        "display": "List",
+        "parameters": { "feed": "rank_month" }
+      },
+      {
+        "id": "rank_total",
+        "title": { "key": "timeline.rankTotal", "fallback": "总排行" },
+        "icon": "List",
+        "display": "List",
+        "parameters": { "feed": "rank_total" }
+      }
+    ],
+    "searchTabs": [
+      {
+        "id": "comics",
+        "title": { "key": "search.comics", "fallback": "漫画" },
+        "kind": "gallery"
+      }
+    ]
+  }
+}

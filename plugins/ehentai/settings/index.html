@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>E-Hentai / ExHentai 插件设置</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>E-Hentai / ExHentai 设置</h1>
+      <p class="subtitle">所有设置保存在本地插件存储中，不会修改你在 E-Hentai 官网上的个人偏好。</p>
+    </header>
+
+    <form id="settings-form" class="stack">
+      <section class="card">
+        <h2>默认显示分类（首页与默认搜索）</h2>
+        <p class="hint">取消勾选某个分类将在请求时自动通过 <code>f_cats</code> 屏蔽该分类。</p>
+        <div id="category-grid" class="cat-grid"></div>
+      </section>
+
+      <section class="card">
+        <h2>收藏与列表偏好</h2>
+        <label class="field">
+          <span>默认收藏槽位</span>
+          <select id="defaultFavSlot" name="defaultFavSlot"></select>
+          <small>在画廊详情页或列表点击收藏时写入该槽位（浏览一次收藏目录后将自动显示你的自定义槽位名称）。</small>
+        </label>
+
+        <label class="field">
+          <span>默认排行榜周期</span>
+          <select id="defaultToplistPeriod" name="defaultToplistPeriod">
+            <option value="15">昨日排行 (Yesterday)</option>
+            <option value="13">近一月排行 (Past Month)</option>
+            <option value="12">近一年排行 (Past Year)</option>
+            <option value="11">历史总榜 (All Time)</option>
+          </select>
+        </label>
+
+        <label class="toggle">
+          <input type="checkbox" id="preferJapaneseTitle" name="preferJapaneseTitle" />
+          <span>
+            <strong>优先显示日文原标题</strong>
+            <small>当画廊存在日文标题（#gj）时优先作为主标题显示。</small>
+          </span>
+        </label>
+
+        <label class="toggle">
+          <input type="checkbox" id="bypassContentWarning" name="bypassContentWarning" />
+          <span>
+            <strong>自动跳过内容警告（nw=1）</strong>
+            <small>自动附带 nw=1 跳过 Offensive For Everyone 拦截页。</small>
+          </span>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>阅读器设置</h2>
+        <label class="field">
+          <span>默认阅读方向</span>
+          <select id="readingDirection" name="readingDirection">
+            <option value="rtl">从右到左（日漫）</option>
+            <option value="ltr">从左到右</option>
+            <option value="webtoon">条漫竖滑</option>
+          </select>
+        </label>
+
+        <label class="toggle warn">
+          <input type="checkbox" id="loadOriginal" name="loadOriginal" />
+          <span>
+            <strong>加载原图（仅登录账号）</strong>
+            <small>开启后会通过 fullimg 解析无损原图，会显著加速消耗 509 图像配额；失败时自动降级重采样图。</small>
+          </span>
+        </label>
+
+        <label class="toggle warn">
+          <input type="checkbox" id="useMpv" name="useMpv" />
+          <span>
+            <strong>启用 Multi-Page Viewer（MPV）</strong>
+            <small>需要账号开通 Hath Perks 的 MPV 权限；若当前账号不支持将自动无感回退标准单页模式。</small>
+          </span>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>缓存管理</h2>
+        <p class="hint">清除本地画廊缩略图 ptoken 缓存与 H@H 重载节点缓存（不影响登录状态和配置）。</p>
+        <div class="actions-row">
+          <button type="button" id="clear-cache-btn" class="btn-secondary">清除画廊与节点缓存</button>
+          <button type="submit" id="save-btn" class="btn-primary">保存设置</button>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </section>
+    </form>
+  </main>
+
+  <script type="module" src="./settings.mjs"></script>
+</body>
+</html>

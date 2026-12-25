@@ -1,0 +1,18 @@
+{
+  "name": "moe.tlaster.ehentai",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && node build.mjs",
+    "dev": "node build.mjs --watch",
+    "package": "npm run check && node build.mjs --package",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "flare-plugin-sdk": "0.1.0-beta.14",
+    "typescript": "6.0.3"
+  }
+}

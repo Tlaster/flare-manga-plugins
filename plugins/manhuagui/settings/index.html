@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>漫画柜 设置</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>漫画柜 (Manhuagui) 设置</h1>
+      <p class="subtitle">修改会保存在插件本地存储中，下次加载详情或图片时立即生效。</p>
+    </header>
+
+    <form id="settings-form" class="card">
+      <div class="field">
+        <label class="toggle-row" for="showR18">
+          <span class="toggle-text">
+            <span class="label-title">显示 R18 / 限制级作品</span>
+            <span class="label-hint">请求时附带 <code>isAdult=1</code> Cookie 并解码隐藏章节。请确认当前代理/IP 不在漫画柜屏蔽范围内。</span>
+          </span>
+          <input id="showR18" name="showR18" type="checkbox">
+        </label>
+      </div>
+
+      <div class="field">
+        <label class="label-title" for="imageCdn">首选图片 CDN 节点</label>
+        <select id="imageCdn" name="imageCdn">
+          <option value="auto">自动（优先 i.hamreus.com，失败自动切换 cf.hamreus.com）</option>
+          <option value="i">优先主节点 (i.hamreus.com)</option>
+          <option value="cf">优先备用节点 (cf.hamreus.com)</option>
+        </select>
+        <p class="label-hint">单页图片加载失败时，阅读器仍会自动尝试切换备用 CDN 并刷新图片签名。</p>
+      </div>
+
+      <div class="field">
+        <label class="label-title" for="readingDirection">默认阅读方向</label>
+        <select id="readingDirection" name="readingDirection">
+          <option value="rtl">从右到左（日漫默认）</option>
+          <option value="ltr">从左到右</option>
+          <option value="webtoon">条漫（纵向滚动）</option>
+        </select>
+      </div>
+
+      <div class="actions">
+        <button id="save-btn" type="submit">保存设置</button>
+      </div>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <script type="module" src="./settings.mjs"></script>
+</body>
+</html>

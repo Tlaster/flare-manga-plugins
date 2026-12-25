@@ -1,0 +1,267 @@
+{
+  "$schema": "https://unpkg.com/flare-plugin-sdk@0.1.0-beta.14/skill/flare-plugin/manifest.schema.json",
+  "schemaVersion": 1,
+  "apiVersion": 2,
+  "id": "moe.tlaster.ehentai",
+  "version": "0.1.0",
+  "defaultLocale": "zh-CN",
+  "name": { "key": "plugin.name", "fallback": "E-Hentai / ExHentai" },
+  "description": {
+    "key": "plugin.description",
+    "fallback": "E-Hentai 与 ExHentai 双站画廊漫画源，支持游客浏览、双轨登录、多布局无污染解析、收藏夹、评论、标签跳转与分段并发阅读"
+  },
+  "permissions": {
+    "mediaNetwork": true,
+    "authOrigins": [
+      "https://forums.e-hentai.org",
+      "https://e-hentai.org",
+      "https://exhentai.org"
+    ],
+    "httpOrigins": [
+      "https://e-hentai.org",
+      "https://exhentai.org",
+      "https://forums.e-hentai.org",
+      "https://api.e-hentai.org"
+    ]
+  },
+  "settings": {
+    "entry": "settings/index.html",
+    "bridgeVersion": 1
+  },
+  "platform": {
+    "id": "EHentai",
+    "name": { "key": "platform.name", "fallback": "E-Hentai / ExHentai" },
+    "description": {
+      "key": "platform.description",
+      "fallback": "浏览与阅读 E-Hentai（表站）与 ExHentai（里站）画廊"
+    },
+    "guest": {
+      "enabled": true,
+      "origin": "https://e-hentai.org"
+    },
+    "recommendedOrigins": [
+      {
+        "origin": "https://e-hentai.org",
+        "name": { "key": "origin.eh", "fallback": "E-Hentai（表站）" },
+        "description": { "key": "origin.eh.desc", "fallback": "e-hentai.org — 支持游客或账号登录" }
+      },
+      {
+        "origin": "https://exhentai.org",
+        "name": { "key": "origin.ex", "fallback": "ExHentai（里站）" },
+        "description": { "key": "origin.ex.desc", "fallback": "exhentai.org — 需要具备里站权限的账号" }
+      }
+    ],
+    "allowCustomOrigin": false,
+    "showGalleryContent": true,
+    "mediaLayout": "grid",
+    "credentialSchemaVersion": 1,
+    "timelineSchemaVersion": 1,
+    "loginMethods": [
+      {
+        "id": "browser",
+        "interaction": "WebCookie",
+        "title": { "key": "login.browser.title", "fallback": "浏览器登录" },
+        "description": {
+          "key": "login.browser.desc",
+          "fallback": "在 E-Hentai 论坛完成登录后自动校验身份并获取里站 Cookie"
+        },
+        "cookie": {
+          "startUrl": "https://forums.e-hentai.org/index.php?act=Login",
+          "probes": [
+            {
+              "url": "https://e-hentai.org/",
+              "cookies": [
+                { "name": "ipb_member_id", "required": true },
+                { "name": "ipb_pass_hash", "required": true },
+                { "name": "sk", "required": false },
+                { "name": "hath_perks", "required": false }
+              ]
+            },
+            {
+              "url": "$accountOrigin/",
+              "cookies": [
+                { "name": "igneous", "required": false },
+                { "name": "ipb_member_id", "required": false },
+                { "name": "ipb_pass_hash", "required": false },
+                { "name": "sk", "required": false },
+                { "name": "cf_clearance", "required": false }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "cookie",
+        "interaction": "CredentialImport",
+        "title": { "key": "login.cookie.title", "fallback": "Cookie 导入" },
+        "description": {
+          "key": "login.cookie.desc",
+          "fallback": "手动粘贴 ipb_member_id、ipb_pass_hash（里站可选填 igneous，留空将尝试自动获取）"
+        },
+        "fields": [
+          {
+            "id": "ipb_member_id",
+            "type": "Text",
+            "label": { "key": "login.field.memberId", "fallback": "ipb_member_id" },
+            "placeholder": { "key": "login.field.memberId.placeholder", "fallback": "数字账号 ID" },
+            "required": true
+          },
+          {
+            "id": "ipb_pass_hash",
+            "type": "Secret",
+            "label": { "key": "login.field.passHash", "fallback": "ipb_pass_hash" },
+            "placeholder": { "key": "login.field.passHash.placeholder", "fallback": "32 位登录哈希" },
+            "required": true
+          },
+          {
+            "id": "igneous",
+            "type": "Secret",
+            "label": { "key": "login.field.igneous", "fallback": "igneous（里站可选）" },
+            "placeholder": { "key": "login.field.igneous.placeholder", "fallback": "留空将自动向 ExHentai 换取" },
+            "required": false
+          },
+          {
+            "id": "sk",
+            "type": "Text",
+            "label": { "key": "login.field.sk", "fallback": "sk（可选）" },
+            "placeholder": { "key": "login.field.sk.placeholder", "fallback": "站内设置键（可留空）" },
+            "required": false
+          }
+        ]
+      }
+    ],
+    "capabilities": {
+      "flare.datasource.timeline/v1": {
+        "operations": {
+          "page": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.tab-catalog/v1": {
+        "operations": {
+          "page": {}
+        }
+      },
+      "flare.datasource.timeline-page/v1": {
+        "operations": {
+          "load": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.search/v1": {
+        "operations": {
+          "searchPage": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.profile/v1": {
+        "operations": {
+          "byId": {},
+          "byHandle": {},
+          "timeline": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.manga/v1": {
+        "operations": {
+          "detail": {},
+          "pages": {},
+          "pageImage": {},
+          "comments": { "directions": ["refresh", "older"] }
+        }
+      },
+      "flare.datasource.post/v1": {
+        "operations": {
+          "mutate": {}
+        }
+      },
+      "flare.datasource.session-challenge/v1": {
+        "operations": {
+          "complete": {}
+        },
+        "challengeProbes": [
+          {
+            "url": "$accountOrigin/",
+            "cookies": [
+              { "name": "cf_clearance", "required": true }
+            ]
+          }
+        ]
+      },
+      "flare.datasource.account-capabilities/v1": {
+        "operations": {
+          "negotiate": {}
+        }
+      }
+    },
+    "timelines": [
+      {
+        "id": "frontpage",
+        "title": { "key": "timeline.frontpage", "fallback": "首页" },
+        "icon": "Home",
+        "display": "Grid",
+        "defaultForNewAccount": true
+      },
+      {
+        "id": "popular",
+        "title": { "key": "timeline.popular", "fallback": "热门" },
+        "icon": "Featured",
+        "display": "Grid"
+      },
+      {
+        "id": "toplist",
+        "title": { "key": "timeline.toplist", "fallback": "排行榜" },
+        "icon": "World",
+        "display": "Grid"
+      }
+    ],
+    "profileTabs": [
+      {
+        "id": "uploads",
+        "title": { "key": "profile.tab.uploads", "fallback": "上传画廊" },
+        "icon": "Profile",
+        "display": "Grid"
+      },
+      {
+        "id": "favorites",
+        "title": { "key": "profile.tab.favorites", "fallback": "我的收藏" },
+        "icon": "Bookmark",
+        "display": "Grid",
+        "selfOnly": true
+      },
+      {
+        "id": "watched",
+        "title": { "key": "profile.tab.watched", "fallback": "我的关注" },
+        "icon": "Heart",
+        "display": "Grid",
+        "selfOnly": true
+      }
+    ],
+    "searchTabs": [
+      {
+        "id": "galleries",
+        "title": { "key": "search.tab.galleries", "fallback": "画廊" },
+        "kind": "gallery",
+        "filter": {
+          "defaultOptionId": "default",
+          "options": [
+            { "id": "default", "title": { "key": "filter.default", "fallback": "默认（遵循设置）" } },
+            { "id": "all", "title": { "key": "filter.all", "fallback": "全部分类" } },
+            { "id": "chinese", "title": { "key": "filter.chinese", "fallback": "中文汉化" } },
+            { "id": "doujinshi", "title": { "key": "cat.doujinshi", "fallback": "同人志 (Doujinshi)" } },
+            { "id": "manga", "title": { "key": "cat.manga", "fallback": "漫画 (Manga)" } },
+            { "id": "artistcg", "title": { "key": "cat.artistcg", "fallback": "画师 CG (Artist CG)" } },
+            { "id": "gamecg", "title": { "key": "cat.gamecg", "fallback": "游戏 CG (Game CG)" } },
+            { "id": "nonh", "title": { "key": "cat.nonh", "fallback": "非成人 (Non-H)" } },
+            { "id": "imageset", "title": { "key": "cat.imageset", "fallback": "图集 (Image Set)" } },
+            { "id": "cosplay", "title": { "key": "cat.cosplay", "fallback": "Cosplay" } },
+            { "id": "western", "title": { "key": "cat.western", "fallback": "欧美 (Western)" } },
+            { "id": "asianporn", "title": { "key": "cat.asianporn", "fallback": "亚洲写真 (Asian Porn)" } },
+            { "id": "misc", "title": { "key": "cat.misc", "fallback": "杂项 (Misc)" } }
+          ]
+        }
+      },
+      {
+        "id": "uploaders",
+        "title": { "key": "search.tab.uploaders", "fallback": "上传者" },
+        "kind": "users"
+      }
+    ]
+  }
+}
