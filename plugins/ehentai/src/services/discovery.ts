@@ -72,7 +72,7 @@ async function fetchDirectGalleryItem(
   token: string,
 ): Promise<PageV1<TimelineItemV1>> {
   const options = await readOptions();
-  const detailUrl = `${context.origin}/g/${gid}/${token}/?p=0${options.bypassContentWarning ? "&nw=session" : ""}`;
+  const detailUrl = `${context.origin}/g/${gid}/${token}/?p=0`;
   const { response, credential } = await ehRequest(context, { url: detailUrl });
   if (isContentWarningPage(response.body)) {
     throw flare.error({

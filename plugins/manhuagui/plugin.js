@@ -197,10 +197,7 @@
         dataPosition >>= 1;
         if (dataPosition === 0) {
           dataPosition = resetValue;
-          if (dataIndex >= length) {
-            throw new Error("Unexpected end of LZString stream");
-          }
-          dataVal = getBase64Value(input, dataIndex);
+          dataVal = dataIndex < length ? getBase64Value(input, dataIndex) : 0;
           dataIndex += 1;
         }
         bits |= (resb > 0 ? 1 : 0) * power;
@@ -225,7 +222,7 @@
     let w = firstChar;
     result.push(firstChar);
     while (true) {
-      if (dataIndex > length) {
+      if (dataIndex > length + 1) {
         throw new Error("LZString stream overflow");
       }
       let cc = readBits(numBits);
@@ -264,8 +261,9 @@
   }
 
   // src/unpacker.ts
-  var PACKED_SCRIPT_REGEX = /(?:window\[[^\]]+\]|eval)\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/;
-  var PACKED_SCRIPT_FALLBACK_REGEX = /(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/;
+  var WINDOW_PACKED_SCRIPT_REGEX = /window\[[^\]]+\]\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
+  var EVAL_PACKED_SCRIPT_REGEX = /\beval\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
+  var PACKED_SCRIPT_FALLBACK_REGEX = /(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
   var LZ_DICTIONARY_CALL_REGEX = /['"]([0-9A-Za-z+/=]+)['"]\[['"][^'"]+['"]\]\(['"][^'"]*['"]\)/;
   var PACKED_ARGS_REGEX = /\}\(\s*'((?:\\[\s\S]|[^'\\])*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'((?:\\[\s\S]|[^'\\])*)'\.split\(\s*['"]\|['"]\s*\)/;
   function parseRadix(token, radix) {
@@ -375,12 +373,8 @@
     }
     throw new Error("Unterminated JSON object in unpacked chapter script");
   }
-  function extractChapterImageData(html) {
-    const packedMatch = PACKED_SCRIPT_REGEX.exec(html) ?? PACKED_SCRIPT_FALLBACK_REGEX.exec(html);
-    if (!packedMatch) {
-      throw new Error("Failed to locate packed chapter image script");
-    }
-    const unpacked = unpackDeanEdwards(packedMatch[1]);
+  function parseCandidatePayload(packedScript) {
+    const unpacked = unpackDeanEdwards(packedScript);
     const jsonText = extractBalancedJsonObject(unpacked);
     let parsed;
     try {
@@ -402,6 +396,36 @@
       throw new Error("Chapter image payload contains no pages");
     }
     return { path, files, e, m };
+  }
+  function extractChapterImageData(html) {
+    const candidates = [];
+    const seen = /* @__PURE__ */ new Set();
+    const collect = (re) => {
+      re.lastIndex = 0;
+      let match;
+      while ((match = re.exec(html)) !== null) {
+        const snippet = match[1];
+        if (snippet && !seen.has(snippet)) {
+          seen.add(snippet);
+          candidates.push(snippet);
+        }
+      }
+    };
+    collect(WINDOW_PACKED_SCRIPT_REGEX);
+    collect(EVAL_PACKED_SCRIPT_REGEX);
+    collect(PACKED_SCRIPT_FALLBACK_REGEX);
+    if (candidates.length === 0) {
+      throw new Error("Failed to locate packed chapter image script");
+    }
+    let lastError;
+    for (const candidate of candidates) {
+      try {
+        return parseCandidatePayload(candidate);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("Failed to extract chapter image payload");
   }
 
   // src/parsers.ts
@@ -1034,7 +1058,7 @@ ${intro}` : notice;
       } else {
         let decodedChapterHtml;
         try {
-          decodedChapterHtml = decompressFromBase64(viewState);
+          decodedChapterHtml = decompressFromBase64(viewState.replace(/\s+/g, ""));
         } catch {
           throw flare.error({
             code: "InvalidResponse",
@@ -1045,6 +1069,9 @@ ${intro}` : notice;
           });
         }
         chapterGroups = await extractChapterGroupsFromHtml(decodedChapterHtml, baseUrl, latestHref, latestDate, true);
+        if (chapterGroups.length === 0) {
+          chapterGroups = await extractChapterGroupsFromHtml(html, baseUrl, latestHref, latestDate);
+        }
       }
     } else if (hasErrorAudit && !options.showR18) {
       const notice = "\u26A0\uFE0F \u6B64\u4F5C\u54C1\u9700\u8981\u5F00\u542F R18 \u5F00\u5173\uFF1A\u8BF7\u524D\u5F80\u300C\u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u2192 \u6F2B\u753B\u67DC \u2192 \u8BBE\u7F6E\u300D\u5F00\u542F\u300C\u663E\u793A R18 \u4F5C\u54C1\u300D\u540E\u5237\u65B0\u3002";
@@ -1078,27 +1105,27 @@ ${intro}` : notice;
         hasErrorAudit: { selector: "#erroraudit_show", extract: "exists" }
       }
     });
-    if (check.hasErrorAudit === true) {
-      if (!options.showR18) {
-        throw flare.error({
-          code: "Unsupported",
-          message: {
-            key: "error.r18Required",
-            fallback: "\u6B64\u4F5C\u54C1\u9700\u8981\u5F00\u542F R18 \u663E\u793A\u5F00\u5173\uFF0C\u8BF7\u524D\u5F80\u63D2\u4EF6\u8BBE\u7F6E\u5F00\u542F\u540E\u91CD\u8BD5"
-          }
-        });
-      }
+    if (check.hasErrorAudit === true && !options.showR18) {
       throw flare.error({
-        code: "Remote",
+        code: "Unsupported",
         message: {
-          key: "error.r18Blocked",
-          fallback: "R18 \u4F5C\u54C1\u65E0\u6CD5\u8BBF\u95EE\uFF0C\u5F53\u524D IP \u53EF\u80FD\u88AB\u6F2B\u753B\u67DC\u5C4F\u853D\u6216\u5F00\u5173\u5C1A\u672A\u751F\u6548"
+          key: "error.r18Required",
+          fallback: "\u6B64\u4F5C\u54C1\u9700\u8981\u5F00\u542F R18 \u663E\u793A\u5F00\u5173\uFF0C\u8BF7\u524D\u5F80\u63D2\u4EF6\u8BBE\u7F6E\u5F00\u542F\u540E\u91CD\u8BD5"
         }
       });
     }
     try {
       return extractChapterImageData(html);
     } catch {
+      if (check.hasErrorAudit === true) {
+        throw flare.error({
+          code: "Remote",
+          message: {
+            key: "error.r18Blocked",
+            fallback: "R18 \u4F5C\u54C1\u65E0\u6CD5\u8BBF\u95EE\uFF0C\u5F53\u524D IP \u53EF\u80FD\u88AB\u6F2B\u753B\u67DC\u5C4F\u853D\u6216\u5F00\u5173\u5C1A\u672A\u751F\u6548"
+          }
+        });
+      }
       throw flare.error({
         code: "InvalidResponse",
         message: {

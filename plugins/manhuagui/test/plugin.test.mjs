@@ -993,3 +993,77 @@ test("catalog, search, and detail covers include portrait 3:4 fallback or explic
   assert.equal(detail.cover.width, 210);
   assert.equal(detail.cover.height, 280);
 });
+
+test("R18 chapter with #erroraudit_show + SMH.imgData succeeds when showR18=true, and unpacker skips decoy packed scripts", async () => {
+  const lz = await importTsModule("src/lzstring.ts");
+
+  const dict = [
+    "SMH", "imgData", "files", "path", "sl", "ps2", "r18_comic", "001.jpg.webp", "002.jpg.webp", "1766680000", "r18_sig", "preInit",
+  ].join("|");
+  const b64 = lz.compressToBase64(dict);
+  const payload = `0.1({"3":"/5/6/","2":["7","8"],"4":{"e":9,"m":"a"}}).b();`;
+  // Mirror real Manhuagui R18 chapter HTML: #erroraudit_show is ALWAYS present in server HTML
+  // (removed client-side by browser JS when isAdult=1), alongside SMH.imgData.
+  // Also place a decoy eval(function(p,a,c,k,e,d)...) before the real SMH.imgData packed script.
+  const decoyScript = `<script>eval(function(p,a,c,k,e,d){return p;}('0.1("decoy");',62,2,'console|log'.split('|'),0,{}))</script>`;
+  const r18ChapterHtml = `<!doctype html><html><body>
+    <div id="erroraudit_show">R18 warning removed by browser JS</div>
+    ${decoyScript}
+    <script>window["\\x65\\x76\\x61\\x6c"](function(p,a,c,k,e,d){return p;}('${payload}',62,12,'${b64}'['\\x73\\x70\\x6c\\x69\\x63']('\\x7c'),0,{}))</script>
+  </body></html>`;
+
+  // 1. showR18=false -> still blocked with Unsupported
+  const offHarness = createPluginHarness(async (req) => ({ status: 200, url: req.url, headers: {}, body: r18ChapterHtml }));
+  await assert.rejects(
+    () => offHarness.registered.capabilities.manga.pages(
+      { key: { id: "666", host: "www.manhuagui.com" }, chapterId: "801" },
+      offHarness.context,
+    ),
+    (err) => err.__flarePluginError?.code === "Unsupported",
+  );
+
+  // 2. showR18=true -> sends Cookie isAdult=1, ignores DOM #erroraudit_show, skips decoy, parses pages!
+  const onHarness = createPluginHarness(
+    async (req) => ({ status: 200, url: req.url, headers: {}, body: r18ChapterHtml }),
+    { options: { showR18: true } },
+  );
+  const pages = await onHarness.registered.capabilities.manga.pages(
+    { key: { id: "666", host: "www.manhuagui.com" }, chapterId: "801" },
+    onHarness.context,
+  );
+  assert.deepEqual(onHarness.httpLog[0].cookies, [{ name: "isAdult", value: "1" }]);
+  assert.equal(pages.pages.length, 2);
+  assert.equal(pages.totalCount, 2);
+
+  const img = await onHarness.registered.capabilities.manga.pageImage(
+    {
+      key: { id: "666", host: "www.manhuagui.com" },
+      chapterId: "801",
+      pageId: "1",
+      pageToken: pages.pages[0].pageToken,
+      attempt: 0,
+      reason: "initial",
+    },
+    onHarness.context,
+  );
+  assert.equal(img.url, "https://i.hamreus.com/ps2/r18_comic/001.jpg.webp?e=1766680000&m=r18_sig");
+
+  // 3. R18 detail with whitespace-wrapped #__VIEWSTATE decodes cleanly
+  const hiddenFragment = `<h4><span>单话</span></h4><div id="chapter-list-0"><ul><li><a href="/comic/666/801.html" title="第1话" class="status0">第1话</a></li></ul></div>`;
+  const wrappedB64 = lz.compressToBase64(hiddenFragment).replace(/(.{16})/g, "$1\n");
+  const wrappedDetailHtml = `<html><body>
+    <div class="book-title"><h1>Wrapped R18</h1></div>
+    <div id="erroraudit_show"></div>
+    <input id="__VIEWSTATE" value="${wrappedB64}" />
+  </body></html>`;
+  const detailHarness = createPluginHarness(
+    async (req) => ({ status: 200, url: req.url, headers: {}, body: wrappedDetailHtml }),
+    { options: { showR18: true } },
+  );
+  const detail = await detailHarness.registered.capabilities.manga.detail(
+    { key: { id: "666", host: "www.manhuagui.com" } },
+    detailHarness.context,
+  );
+  assert.equal(detail.chapterGroups.length, 1);
+  assert.equal(detail.chapterGroups[0].chapters[0].id, "801");
+});

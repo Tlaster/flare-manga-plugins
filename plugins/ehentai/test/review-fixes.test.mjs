@@ -432,3 +432,190 @@ test("Fix #10 (Important): loadMpvData propagates ChallengeRequired/Authenticati
     (err) => err.isFlareError && err.code === "ChallengeRequired",
   );
 });
+
+test("Fix #11 (Live bug): manga.pages and comments never send nw=session in query (relies on Cookie nw=1) and validates actual pageNum offset", async () => {
+  const seenUrls = [];
+  const host = createMockHost({
+    initialStorage: { options: { bypassContentWarning: true } },
+    initialCredential: { memberId: "123", passHash: "abcdef0123456789abcdef0123456789", igneous: "ig1" },
+    httpHandler(req) {
+      seenUrls.push(req.url);
+      // Verify Cookie nw=1 is always sent when bypassContentWarning=true
+      const hasNwCookie = (req.cookies || []).some((c) => c.name === "nw" && c.value === "1");
+      assert.equal(hasNwCookie, true, "Cookie nw=1 must be attached");
+
+      // Mirror real E-Hentai server: any ?nw=session strips ?p=N / ?hc=1 and returns page 0 (1..240)!
+      const strippedToPage0 = req.url.includes("nw=session");
+      const pMatch = /[?&]p=(\d+)/.exec(req.url);
+      const pageIdx = strippedToPage0 ? 0 : pMatch ? Number(pMatch[1]) : 0;
+
+      const totalCount = 260;
+      const pageSize = 240;
+      const start = pageIdx * pageSize + 1;
+      const end = Math.min(totalCount, start + pageSize - 1);
+      const thumbs = [];
+      for (let p = start; p <= end; p += 1) {
+        const pt = `aa${String(p).padStart(8, "0")}`;
+        thumbs.push(`<a href="https://e-hentai.org/s/${pt}/4431278-${p}"><div style="background:url(https://ehgt.org/m/s.jpg) 0 0"></div></a>`);
+      }
+      return {
+        status: 200,
+        url: strippedToPage0 ? "https://e-hentai.org/g/4431278/68338b5fc0/" : req.url,
+        headers: { "content-type": ["text/html"] },
+        body: `<!doctype html><html><body>
+          <div id="nb"></div>
+          <h1 id="gn">Long Gallery 260P</h1>
+          <div id="gdc"><div class="cs">Doujinshi</div></div>
+          <div id="gdd"><table><tr><td class="gdt1">Length:</td><td class="gdt2">${totalCount} pages</td></tr></table></div>
+          <div id="gdt">${thumbs.join("")}</div>
+          <div id="cdiv"><div class="c1"><a name="c1"></a><div class="c2"><div class="c3">Posted on 12 December 2025, 14:30 by: <a href="/uploader/U">U</a></div></div><div class="c6">Hi</div></div><div id="chd"><a href="/g/4431278/68338b5fc0/?hc=1">Show all comments</a></div></div>
+        </body></html>`,
+      };
+    },
+  });
+
+  const mangaMod = await loadTsModule("src/services/manga.ts", host);
+  const ctx = makeContext({ origin: "https://e-hentai.org", scope: "account" });
+  const key = { id: "4431278/68338b5fc0", host: "e-hentai.org" };
+
+  // Page 0: indices 0..239 -> ids "1".."240"
+  const chunk0 = normalizeWire(await mangaMod.mangaService.pages({ key, chapterId: key.id, offset: 0, limit: 240 }, ctx));
+  assert.equal(chunk0.offset, 0);
+  assert.equal(chunk0.totalCount, 260);
+  assert.equal(chunk0.pages.length, 240);
+  assert.equal(chunk0.pages[0].id, "1");
+  assert.equal(chunk0.pages[239].id, "240");
+
+  // Page 1 (index 240): MUST return offset 240 with ids "241".."260", NEVER duplicate id "1"!
+  const chunk1 = normalizeWire(await mangaMod.mangaService.pages({ key, chapterId: key.id, offset: 240, limit: 40 }, ctx));
+  assert.equal(chunk1.offset, 240);
+  assert.equal(chunk1.totalCount, 260);
+  assert.equal(chunk1.pages.length, 20);
+  assert.equal(chunk1.pages[0].id, "241");
+  assert.equal(chunk1.pages[19].id, "260");
+
+  // Comments ?hc=1 must also never append nw=session
+  await mangaMod.mangaService.comments({ key, page: { direction: "refresh", limit: 50, parameters: {} } }, ctx);
+  for (const u of seenUrls) {
+    assert.equal(u.includes("nw=session"), false, `URL must not contain nw=session (causes 302 strip): ${u}`);
+  }
+});
+
+test("Fix #11b (Defense-in-depth): manga.pages recalibrates if cached pageSize drifted and rejects out-of-range server redirect", async () => {
+  let forceWrongPage = false;
+  const host = createMockHost({
+    initialStorage: {
+      options: { bypassContentWarning: true },
+      cache_gallery: {
+        // Stale cache claims pageSize=20, but server actually renders 40 thumbs per page!
+        "e-hentai.org:9900:abcdef1234": {
+          totalCount: 60,
+          pageSize: 20,
+          thumbsByPage: {
+            "0": Array.from({ length: 20 }, (_, i) => ({
+              pageNum: i + 1,
+              ptoken: `aa${String(i + 1).padStart(8, "0")}`,
+              previewUrl: null,
+            })),
+          },
+          updatedAt: Date.now(),
+        },
+      },
+    },
+    httpHandler(req) {
+      const pMatch = /[?&]p=(\d+)/.exec(req.url);
+      const pageIdx = forceWrongPage ? 0 : pMatch ? Number(pMatch[1]) : 0;
+      const start = pageIdx * 40 + 1;
+      const end = Math.min(60, start + 39);
+      const thumbs = [];
+      for (let p = start; p <= end; p += 1) {
+        const pt = `bb${String(p).padStart(8, "0")}`;
+        thumbs.push(`<a href="https://e-hentai.org/s/${pt}/9900-${p}"><div style="background:url(https://ehgt.org/m/s.jpg) 0 0"></div></a>`);
+      }
+      return {
+        status: 200,
+        url: req.url,
+        headers: { "content-type": ["text/html"] },
+        body: `<!doctype html><html><body>
+          <div id="nb"></div><h1 id="gn">Drifted</h1><div id="gdc"><div class="cs">Manga</div></div>
+          <div id="gdd"><table><tr><td class="gdt1">Length:</td><td class="gdt2">60 pages</td></tr></table></div>
+          <div id="gdt">${thumbs.join("")}</div><div id="cdiv"></div>
+        </body></html>`,
+      };
+    },
+  });
+
+  const mangaMod = await loadTsModule("src/services/manga.ts", host);
+  const ctx = makeContext({ origin: "https://e-hentai.org", scope: "guest", credentialAvailable: false });
+  const key = { id: "9900/abcdef1234", host: "e-hentai.org" };
+
+  // Request offset 45: stale cache computes p=2 (returns 0 thumbs or wrong range), recalibrates pageSize=40 -> fetches p=1 -> offset 40, ids 41..60!
+  const chunk = normalizeWire(await mangaMod.mangaService.pages({ key, chapterId: key.id, offset: 45, limit: 20 }, ctx));
+  assert.equal(chunk.offset, 40);
+  assert.equal(chunk.pages[0].id, "41");
+  assert.equal(chunk.pages[chunk.pages.length - 1].id, "60");
+
+  // If server truly returns page 0 (1..40) when requesting offset 45, throw InvalidResponse instead of emitting duplicate id '1' at offset 40!
+  await host.storage.open("cache_gallery").write({ remove: ["e-hentai.org:9900:abcdef1234"] });
+  forceWrongPage = true;
+  await assert.rejects(
+    () => mangaMod.mangaService.pages({ key, chapterId: key.id, offset: 45, limit: 20 }, ctx),
+    (err) => err.isFlareError && err.code === "InvalidResponse",
+  );
+});
+
+test("Fix #12 (Live bug): sanitizeCommentHtml strips Ksoup pretty-print newlines around <br> so Host RichText renders exact single line breaks", async () => {
+  const host = createMockHost();
+  const detailMod = await loadTsModule("src/parsers/detail.ts", host);
+
+  // Exact string emitted by Flare Host PluginHtmlExtractorV1 (Ksoup element.html() with prettyPrint=true)
+  // for real E-Hentai `.c6`: `Line 1<br />Line 2<br /><br />Line 3<br /><img src="..." /><br />Line 4`
+  const ksoupExtracted =
+    'Line 1\n<br>\nLine 2\n<br>\n<br>\nLine 3\n<br>\n<img src="https://ehgt.org/w/a.webp">\n<br>\nLine 4';
+  const cleaned = detailMod.sanitizeCommentHtml(ksoupExtracted, "https://e-hentai.org");
+  assert.equal(
+    cleaned,
+    'Line 1<br />Line 2<br /><br />Line 3<br /><img src="https://ehgt.org/w/a.webp" /><br />Line 4',
+  );
+  assert.equal(cleaned.includes("\n"), false, "Sanitized comment HTML must contain zero raw newlines");
+
+  // Nested inline tag indentation (`\n <br>`) emitted by Ksoup pretty-printer
+  const nestedKsoup = "<strong>Line 1\n <br>Line 2</strong>\n<br>\nLine 3";
+  assert.equal(
+    detailMod.sanitizeCommentHtml(nestedKsoup, "https://e-hentai.org"),
+    "<strong>Line 1<br />Line 2</strong><br />Line 3",
+  );
+
+  // Block tags, raw text newlines, and stray leading/trailing <br>
+  assert.equal(
+    detailMod.sanitizeCommentHtml("<p>Para 1</p>\n<p>Para 2</p>", "https://e-hentai.org"),
+    "<p>Para 1</p><p>Para 2</p>",
+  );
+  assert.equal(
+    detailMod.sanitizeCommentHtml("Hello\r\nworld", "https://e-hentai.org"),
+    "Hello world",
+  );
+  assert.equal(
+    detailMod.sanitizeCommentHtml("\n<br>\nLeading &amp; trailing\n<br>\n<br>\n", "https://e-hentai.org"),
+    "Leading &amp; trailing",
+  );
+
+  // Verify mapped TimelineItem preserves exact 1-to-1 line break count when rendered by Flare HtmlRenderRunMapper
+  // (where TextNode uses getWholeText() and <br> appends "\n")
+  const item = normalizeWire(
+    detailMod.mapCommentToTimelineItem(
+      {
+        id: "c1",
+        author: "Tester",
+        postedAt: "2025-12-12T14:30:00Z",
+        score: "+5",
+        isUploader: false,
+        bodyHtml: "[汉化组]\n<br>\n第一行\n<br>\n<br>\n第二段",
+      },
+      "4412011",
+      "https://e-hentai.org",
+    ),
+  );
+  assert.equal(item.post.content.format, "html");
+  assert.equal(item.post.content.value, "[汉化组]<br />第一行<br /><br />第二段");
+});

@@ -42,10 +42,51 @@ function parseGalleryKeyId(rawId: string): { gid: string; token: string } {
   return { gid: m[1], token: m[2].toLowerCase() };
 }
 
-function galleryDetailUrl(origin: string, gid: string, token: string, pageIndex: number, bypassCw: boolean): string {
-  const qs = [`p=${pageIndex}`];
-  if (bypassCw) qs.push("nw=session");
-  return `${origin}/g/${gid}/${token}/?${qs.join("&")}`;
+function galleryDetailUrl(origin: string, gid: string, token: string, pageIndex: number): string {
+  // Never append `nw=session` to gallery URLs: E-Hentai responds with HTTP 302 to
+  // `/g/{gid}/{token}/` (stripping `?p=N` and `?hc=1`), causing paginated loads to
+  // silently return page 0 (`1..pageSize`) and collide with existing page IDs.
+  // `Cookie: nw=1` is already attached by `buildRequestCookies()` when bypassContentWarning is on.
+  return `${origin}/g/${gid}/${token}/?p=${pageIndex}`;
+}
+
+function resolveThumbChunkOffset(
+  thumbs: ParsedThumbEntry[] | undefined,
+  targetOffset: number,
+  totalCount: number,
+): number | null {
+  if (!thumbs || thumbs.length === 0) return null;
+  const firstPageNum = thumbs[0].pageNum;
+  if (!Number.isInteger(firstPageNum) || firstPageNum < 1) return null;
+  for (let i = 0; i < thumbs.length; i += 1) {
+    if (thumbs[i].pageNum !== firstPageNum + i) {
+      return null;
+    }
+  }
+  const actualOffset = firstPageNum - 1;
+  if (actualOffset + thumbs.length > totalCount) return null;
+  if (targetOffset < actualOffset || targetOffset >= actualOffset + thumbs.length) return null;
+  return actualOffset;
+}
+
+async function fetchGalleryThumbsPage(
+  context: PluginInvocationContextV1,
+  gid: string,
+  token: string,
+  galleryPage: number,
+): Promise<ParsedThumbEntry[]> {
+  const url = galleryDetailUrl(context.origin, gid, token, galleryPage);
+  const { response } = await ehRequest(context, { url });
+  if (isContentWarningPage(response.body)) {
+    throw flare.error({
+      code: "Remote",
+      message: {
+        key: "error.contentWarning",
+        fallback: "该画廊包含内容警告，请在插件设置中开启「自动跳过内容警告」",
+      },
+    });
+  }
+  return parseGalleryThumbnailsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
 }
 
 async function fetchAndCacheGalleryDetail(
@@ -55,7 +96,7 @@ async function fetchAndCacheGalleryDetail(
   markFresh: boolean,
 ): Promise<{ detail: ParsedGalleryDetail; credential: EhCredential | null; options: EhOptions }> {
   const options = await readOptions();
-  const url = galleryDetailUrl(context.origin, gid, token, 0, options.bypassContentWarning);
+  const url = galleryDetailUrl(context.origin, gid, token, 0);
   const { response, credential } = await ehRequest(context, { url });
   if (isContentWarningPage(response.body)) {
     throw flare.error({
@@ -73,7 +114,12 @@ async function fetchAndCacheGalleryDetail(
   const now = Date.now();
 
   await upsertGalleryCache(cacheKey, (prev) => {
-    const thumbsByPage: Record<string, ParsedThumbEntry[]> = prev?.thumbsByPage ? { ...prev.thumbsByPage } : {};
+    const pageSizeChanged =
+      typeof prev?.pageSize === "number" &&
+      detail.page0Thumbs.length > 0 &&
+      prev.pageSize !== detail.page0Thumbs.length;
+    const thumbsByPage: Record<string, ParsedThumbEntry[]> =
+      !pageSizeChanged && prev?.thumbsByPage ? { ...prev.thumbsByPage } : {};
     if (detail.page0Thumbs.length > 0) {
       thumbsByPage["0"] = detail.page0Thumbs;
     }
@@ -275,49 +321,65 @@ export const mangaService: MangaServiceV1 = {
     }
 
     // Path B: Standard chunked gallery thumbnail pagination
+    let didRefreshDetail = false;
     if (!cached || !cached.totalCount || !cached.pageSize || !cached.thumbsByPage?.["0"]?.length) {
       await fetchAndCacheGalleryDetail(context, gid, token, false);
       cached = await readGalleryCache(cacheKey);
+      didRefreshDetail = true;
     }
 
-    const totalCount = Math.max(1, cached?.totalCount ?? 1);
-    const pageSize = Math.max(1, cached?.pageSize ?? 20);
-    const clampedOffset = Math.min(requestedOffset, Math.max(0, totalCount - 1));
-    const galleryPage = Math.floor(clampedOffset / pageSize);
-    const chunkOffset = galleryPage * pageSize;
+    const loadChunkFromCacheOrRemote = async (): Promise<{
+      thumbs: ParsedThumbEntry[];
+      actualOffset: number;
+      totalCount: number;
+    } | null> => {
+      const totalCount = Math.max(1, cached?.totalCount ?? 1);
+      const pageSize = Math.max(1, cached?.pageSize ?? 20);
+      const clampedOffset = Math.min(requestedOffset, Math.max(0, totalCount - 1));
+      const galleryPage = Math.floor(clampedOffset / pageSize);
 
-    let thumbs = cached?.thumbsByPage?.[String(galleryPage)];
-    if (!thumbs || !thumbs.length) {
-      const url = galleryDetailUrl(context.origin, gid, token, galleryPage, options.bypassContentWarning);
-      const { response } = await ehRequest(context, { url });
-      if (isContentWarningPage(response.body)) {
-        throw flare.error({
-          code: "Remote",
-          message: {
-            key: "error.contentWarning",
-            fallback: "该画廊包含内容警告，请在插件设置中开启「自动跳过内容警告」",
-          },
-        });
+      const cachedThumbs = cached?.thumbsByPage?.[String(galleryPage)];
+      const cachedOffset = resolveThumbChunkOffset(cachedThumbs, clampedOffset, totalCount);
+      if (cachedThumbs && cachedOffset !== null) {
+        return { thumbs: cachedThumbs, actualOffset: cachedOffset, totalCount };
       }
-      thumbs = await parseGalleryThumbnailsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
-      if (!thumbs.length) {
-        throw flare.error({
-          code: "InvalidResponse",
-          message: { key: "error.invalidResponse", fallback: "站点返回了无法解析的页面结构" },
-        });
+
+      const fetchedThumbs = await fetchGalleryThumbsPage(context, gid, token, galleryPage);
+      const fetchedOffset = resolveThumbChunkOffset(fetchedThumbs, clampedOffset, totalCount);
+      if (fetchedOffset === null) {
+        return null;
       }
+
       await upsertGalleryCache(cacheKey, (prev) => ({
         ...(prev || {}),
         totalCount: prev?.totalCount ?? totalCount,
         pageSize: prev?.pageSize ?? pageSize,
         thumbsByPage: {
           ...(prev?.thumbsByPage || {}),
-          [String(galleryPage)]: thumbs!,
+          [String(galleryPage)]: fetchedThumbs,
         },
         updatedAt: Date.now(),
       }));
+      return { thumbs: fetchedThumbs, actualOffset: fetchedOffset, totalCount };
+    };
+
+    let resolved = await loadChunkFromCacheOrRemote();
+    if (!resolved && !didRefreshDetail) {
+      // Cached pageSize may have drifted (e.g. user changed E-Hentai thumbnail rows / Hath Perks);
+      // recalibrate page 0 once and retry.
+      await fetchAndCacheGalleryDetail(context, gid, token, false);
+      cached = await readGalleryCache(cacheKey);
+      resolved = await loadChunkFromCacheOrRemote();
     }
 
+    if (!resolved) {
+      throw flare.error({
+        code: "InvalidResponse",
+        message: { key: "error.invalidResponse", fallback: "站点返回了无法解析的页面结构" },
+      });
+    }
+
+    const { thumbs, actualOffset, totalCount } = resolved;
     const pages: MangaPageV1[] = thumbs.map((t) => {
       const payload: PageTokenPayload = {
         m: "std",
@@ -340,7 +402,7 @@ export const mangaService: MangaServiceV1 = {
     // Range mode: omit `endReached` completely
     return {
       pages,
-      offset: chunkOffset,
+      offset: actualOffset,
       totalCount,
     };
   },
@@ -508,8 +570,7 @@ export const mangaService: MangaServiceV1 = {
       };
     }
 
-    const options = await readOptions();
-    const url = `${context.origin}/g/${gid}/${token}/?hc=1${options.bypassContentWarning ? "&nw=session" : ""}`;
+    const url = `${context.origin}/g/${gid}/${token}/?hc=1`;
     const { response } = await ehRequest(context, { url });
     const { comments } = await parseGalleryCommentsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
     return {

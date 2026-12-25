@@ -215,15 +215,18 @@ function extractAttrFromTagAttrs(attrsText: string, attrName: string): string | 
 }
 
 export function sanitizeCommentHtml(html: string, origin: string): string {
-  // 1. Rewrite/drop <img> tags with non-HTTPS or credentialed src
-  let out = html.replace(/<img\b([^>]*?)\/?>/gi, (_whole, attrs: string) => {
+  // 1. Normalize line endings before tag/whitespace cleanup
+  let out = html.replace(/\r\n?/g, "\n");
+
+  // 2. Rewrite/drop <img> tags with non-HTTPS or credentialed src
+  out = out.replace(/<img\b([^>]*?)\/?>/gi, (_whole, attrs: string) => {
     const rawSrc = extractAttrFromTagAttrs(attrs, "src");
     const safeSrc = sanitizeRichTextUrl(rawSrc, origin);
     if (!safeSrc) return "";
     return `<img src="${escapeAttrValue(safeSrc)}" />`;
   });
 
-  // 2. Rewrite/unwrap <a> tags with non-HTTPS, relative, mailto:, javascript:, or credentialed href
+  // 3. Rewrite/unwrap <a> tags with non-HTTPS, relative, mailto:, javascript:, or credentialed href
   out = out.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_whole, attrs: string, inner: string) => {
     const rawHref = extractAttrFromTagAttrs(attrs, "href");
     const safeHref = sanitizeRichTextUrl(rawHref, origin);
@@ -231,13 +234,30 @@ export function sanitizeCommentHtml(html: string, origin: string): string {
     return `<a href="${escapeAttrValue(safeHref)}">${inner}</a>`;
   });
 
-  // 3. Drop any <emoji> tags with unsafe target
+  // 4. Drop any <emoji> tags with unsafe target
   out = out.replace(/<emoji\b([^>]*?)\/?>/gi, (_whole, attrs: string) => {
     const rawTarget = extractAttrFromTagAttrs(attrs, "target");
     const safeTarget = sanitizeRichTextUrl(rawTarget, origin);
     if (!safeTarget) return "";
     return `<emoji target="${escapeAttrValue(safeTarget)}" />`;
   });
+
+  // 5. Strip HTML serializer pretty-print newlines around <br> and block boundaries.
+  // Host `flare.html.query({ extract: "html" })` uses Ksoup's default pretty-printer,
+  // emitting `\n<br>\n` (or `\n <br>` inside inline tags). Host's RichText HTML mapper
+  // preserves raw TextNode `\n` via `getWholeText()` AND maps `<br>` to `\n`,
+  // which otherwise expands one `<br />` into 3 newlines and `<br /><br />` into 5 newlines.
+  out = out.replace(/(?:[ \t]*\n[ \t]*)*<br\b[^>]*\/?>(?:[ \t]*\n[ \t]*)*/gi, "<br />");
+  out = out.replace(
+    /[ \t]*\n[ \t]*(?=<\/?(?:p|div|blockquote|li|ul|ol|h[1-6]|figure|figcaption|center)\b)/gi,
+    "",
+  );
+  out = out.replace(
+    /(<\/?(?:p|div|blockquote|li|ul|ol|h[1-6]|figure|figcaption|center)\b[^>]*>)[ \t]*\n[ \t]*/gi,
+    "$1",
+  );
+  out = out.replace(/[ \t]*\n[ \t]*/g, " ");
+  out = out.trim().replace(/^(?:<br \/>)+|(?:<br \/>)+$/g, "").trim();
 
   return out;
 }

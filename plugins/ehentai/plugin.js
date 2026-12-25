@@ -1573,7 +1573,8 @@ ${summary}` },
     return m[1] ?? m[2] ?? m[3] ?? null;
   }
   function sanitizeCommentHtml(html, origin) {
-    let out = html.replace(/<img\b([^>]*?)\/?>/gi, (_whole, attrs) => {
+    let out = html.replace(/\r\n?/g, "\n");
+    out = out.replace(/<img\b([^>]*?)\/?>/gi, (_whole, attrs) => {
       const rawSrc = extractAttrFromTagAttrs(attrs, "src");
       const safeSrc = sanitizeRichTextUrl(rawSrc, origin);
       if (!safeSrc) return "";
@@ -1591,6 +1592,17 @@ ${summary}` },
       if (!safeTarget) return "";
       return `<emoji target="${escapeAttrValue(safeTarget)}" />`;
     });
+    out = out.replace(/(?:[ \t]*\n[ \t]*)*<br\b[^>]*\/?>(?:[ \t]*\n[ \t]*)*/gi, "<br />");
+    out = out.replace(
+      /[ \t]*\n[ \t]*(?=<\/?(?:p|div|blockquote|li|ul|ol|h[1-6]|figure|figcaption|center)\b)/gi,
+      ""
+    );
+    out = out.replace(
+      /(<\/?(?:p|div|blockquote|li|ul|ol|h[1-6]|figure|figcaption|center)\b[^>]*>)[ \t]*\n[ \t]*/gi,
+      "$1"
+    );
+    out = out.replace(/[ \t]*\n[ \t]*/g, " ");
+    out = out.trim().replace(/^(?:<br \/>)+|(?:<br \/>)+$/g, "").trim();
     return out;
   }
   async function parseGalleryDetailHtml(html, gid, token, baseUrl) {
@@ -1956,7 +1968,7 @@ ${summary}` },
   }
   async function fetchDirectGalleryItem(context, gid, token) {
     const options = await readOptions();
-    const detailUrl = `${context.origin}/g/${gid}/${token}/?p=0${options.bypassContentWarning ? "&nw=session" : ""}`;
+    const detailUrl = `${context.origin}/g/${gid}/${token}/?p=0`;
     const { response, credential } = await ehRequest(context, { url: detailUrl });
     if (isContentWarningPage(response.body)) {
       throw flare.error({
@@ -2651,14 +2663,40 @@ ${summary}` },
     }
     return { gid: m[1], token: m[2].toLowerCase() };
   }
-  function galleryDetailUrl(origin, gid, token, pageIndex, bypassCw) {
-    const qs = [`p=${pageIndex}`];
-    if (bypassCw) qs.push("nw=session");
-    return `${origin}/g/${gid}/${token}/?${qs.join("&")}`;
+  function galleryDetailUrl(origin, gid, token, pageIndex) {
+    return `${origin}/g/${gid}/${token}/?p=${pageIndex}`;
+  }
+  function resolveThumbChunkOffset(thumbs, targetOffset, totalCount) {
+    if (!thumbs || thumbs.length === 0) return null;
+    const firstPageNum = thumbs[0].pageNum;
+    if (!Number.isInteger(firstPageNum) || firstPageNum < 1) return null;
+    for (let i = 0; i < thumbs.length; i += 1) {
+      if (thumbs[i].pageNum !== firstPageNum + i) {
+        return null;
+      }
+    }
+    const actualOffset = firstPageNum - 1;
+    if (actualOffset + thumbs.length > totalCount) return null;
+    if (targetOffset < actualOffset || targetOffset >= actualOffset + thumbs.length) return null;
+    return actualOffset;
+  }
+  async function fetchGalleryThumbsPage(context, gid, token, galleryPage) {
+    const url = galleryDetailUrl(context.origin, gid, token, galleryPage);
+    const { response } = await ehRequest(context, { url });
+    if (isContentWarningPage(response.body)) {
+      throw flare.error({
+        code: "Remote",
+        message: {
+          key: "error.contentWarning",
+          fallback: "\u8BE5\u753B\u5ECA\u5305\u542B\u5185\u5BB9\u8B66\u544A\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u5F00\u542F\u300C\u81EA\u52A8\u8DF3\u8FC7\u5185\u5BB9\u8B66\u544A\u300D"
+        }
+      });
+    }
+    return parseGalleryThumbnailsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
   }
   async function fetchAndCacheGalleryDetail(context, gid, token, markFresh) {
     const options = await readOptions();
-    const url = galleryDetailUrl(context.origin, gid, token, 0, options.bypassContentWarning);
+    const url = galleryDetailUrl(context.origin, gid, token, 0);
     const { response, credential } = await ehRequest(context, { url });
     if (isContentWarningPage(response.body)) {
       throw flare.error({
@@ -2675,7 +2713,8 @@ ${summary}` },
     const pageSize = detail.page0Thumbs.length > 0 ? detail.page0Thumbs.length : 20;
     const now = Date.now();
     await upsertGalleryCache(cacheKey, (prev) => {
-      const thumbsByPage = prev?.thumbsByPage ? { ...prev.thumbsByPage } : {};
+      const pageSizeChanged = typeof prev?.pageSize === "number" && detail.page0Thumbs.length > 0 && prev.pageSize !== detail.page0Thumbs.length;
+      const thumbsByPage = !pageSizeChanged && prev?.thumbsByPage ? { ...prev.thumbsByPage } : {};
       if (detail.page0Thumbs.length > 0) {
         thumbsByPage["0"] = detail.page0Thumbs;
       }
@@ -2847,46 +2886,52 @@ ${summary}` },
           };
         }
       }
+      let didRefreshDetail = false;
       if (!cached || !cached.totalCount || !cached.pageSize || !cached.thumbsByPage?.["0"]?.length) {
         await fetchAndCacheGalleryDetail(context, gid, token, false);
         cached = await readGalleryCache(cacheKey);
+        didRefreshDetail = true;
       }
-      const totalCount = Math.max(1, cached?.totalCount ?? 1);
-      const pageSize = Math.max(1, cached?.pageSize ?? 20);
-      const clampedOffset = Math.min(requestedOffset, Math.max(0, totalCount - 1));
-      const galleryPage = Math.floor(clampedOffset / pageSize);
-      const chunkOffset = galleryPage * pageSize;
-      let thumbs = cached?.thumbsByPage?.[String(galleryPage)];
-      if (!thumbs || !thumbs.length) {
-        const url = galleryDetailUrl(context.origin, gid, token, galleryPage, options.bypassContentWarning);
-        const { response } = await ehRequest(context, { url });
-        if (isContentWarningPage(response.body)) {
-          throw flare.error({
-            code: "Remote",
-            message: {
-              key: "error.contentWarning",
-              fallback: "\u8BE5\u753B\u5ECA\u5305\u542B\u5185\u5BB9\u8B66\u544A\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u5F00\u542F\u300C\u81EA\u52A8\u8DF3\u8FC7\u5185\u5BB9\u8B66\u544A\u300D"
-            }
-          });
+      const loadChunkFromCacheOrRemote = async () => {
+        const totalCount2 = Math.max(1, cached?.totalCount ?? 1);
+        const pageSize = Math.max(1, cached?.pageSize ?? 20);
+        const clampedOffset = Math.min(requestedOffset, Math.max(0, totalCount2 - 1));
+        const galleryPage = Math.floor(clampedOffset / pageSize);
+        const cachedThumbs = cached?.thumbsByPage?.[String(galleryPage)];
+        const cachedOffset = resolveThumbChunkOffset(cachedThumbs, clampedOffset, totalCount2);
+        if (cachedThumbs && cachedOffset !== null) {
+          return { thumbs: cachedThumbs, actualOffset: cachedOffset, totalCount: totalCount2 };
         }
-        thumbs = await parseGalleryThumbnailsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
-        if (!thumbs.length) {
-          throw flare.error({
-            code: "InvalidResponse",
-            message: { key: "error.invalidResponse", fallback: "\u7AD9\u70B9\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u9875\u9762\u7ED3\u6784" }
-          });
+        const fetchedThumbs = await fetchGalleryThumbsPage(context, gid, token, galleryPage);
+        const fetchedOffset = resolveThumbChunkOffset(fetchedThumbs, clampedOffset, totalCount2);
+        if (fetchedOffset === null) {
+          return null;
         }
         await upsertGalleryCache(cacheKey, (prev) => ({
           ...prev || {},
-          totalCount: prev?.totalCount ?? totalCount,
+          totalCount: prev?.totalCount ?? totalCount2,
           pageSize: prev?.pageSize ?? pageSize,
           thumbsByPage: {
             ...prev?.thumbsByPage || {},
-            [String(galleryPage)]: thumbs
+            [String(galleryPage)]: fetchedThumbs
           },
           updatedAt: Date.now()
         }));
+        return { thumbs: fetchedThumbs, actualOffset: fetchedOffset, totalCount: totalCount2 };
+      };
+      let resolved = await loadChunkFromCacheOrRemote();
+      if (!resolved && !didRefreshDetail) {
+        await fetchAndCacheGalleryDetail(context, gid, token, false);
+        cached = await readGalleryCache(cacheKey);
+        resolved = await loadChunkFromCacheOrRemote();
       }
+      if (!resolved) {
+        throw flare.error({
+          code: "InvalidResponse",
+          message: { key: "error.invalidResponse", fallback: "\u7AD9\u70B9\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u9875\u9762\u7ED3\u6784" }
+        });
+      }
+      const { thumbs, actualOffset, totalCount } = resolved;
       const pages = thumbs.map((t) => {
         const payload = {
           m: "std",
@@ -2905,7 +2950,7 @@ ${summary}` },
       });
       return {
         pages,
-        offset: chunkOffset,
+        offset: actualOffset,
         totalCount
       };
     },
@@ -3049,8 +3094,7 @@ ${summary}` },
           endReached: true
         };
       }
-      const options = await readOptions();
-      const url = `${context.origin}/g/${gid}/${token}/?hc=1${options.bypassContentWarning ? "&nw=session" : ""}`;
+      const url = `${context.origin}/g/${gid}/${token}/?hc=1`;
       const { response } = await ehRequest(context, { url });
       const { comments } = await parseGalleryCommentsHtml(response.body, `${context.origin}/g/${gid}/${token}/`);
       return {

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "apiVersion": 2,
   "id": "moe.tlaster.manhuagui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "defaultLocale": "zh-CN",
   "name": { "key": "plugin.name", "fallback": "漫画柜" },
   "description": {

@@ -784,7 +784,7 @@ export async function parseMangaDetailPage(
     } else {
       let decodedChapterHtml: string;
       try {
-        decodedChapterHtml = decompressFromBase64(viewState);
+        decodedChapterHtml = decompressFromBase64(viewState.replace(/\s+/g, ""));
       } catch {
         throw flare.error({
           code: "InvalidResponse",
@@ -795,6 +795,9 @@ export async function parseMangaDetailPage(
         });
       }
       chapterGroups = await extractChapterGroupsFromHtml(decodedChapterHtml, baseUrl, latestHref, latestDate, true);
+      if (chapterGroups.length === 0) {
+        chapterGroups = await extractChapterGroupsFromHtml(html, baseUrl, latestHref, latestDate);
+      }
     }
   } else if (hasErrorAudit && !options.showR18) {
     const notice = "⚠️ 此作品需要开启 R18 开关：请前往「设置 → 插件 → 漫画柜 → 设置」开启「显示 R18 作品」后刷新。";
@@ -834,28 +837,32 @@ export async function parseChapterPayloadFromHtml(
     },
   });
 
-  if (check.hasErrorAudit === true) {
-    if (!options.showR18) {
-      throw flare.error({
-        code: "Unsupported",
-        message: {
-          key: "error.r18Required",
-          fallback: "此作品需要开启 R18 显示开关，请前往插件设置开启后重试",
-        },
-      });
-    }
+  if (check.hasErrorAudit === true && !options.showR18) {
     throw flare.error({
-      code: "Remote",
+      code: "Unsupported",
       message: {
-        key: "error.r18Blocked",
-        fallback: "R18 作品无法访问，当前 IP 可能被漫画柜屏蔽或开关尚未生效",
+        key: "error.r18Required",
+        fallback: "此作品需要开启 R18 显示开关，请前往插件设置开启后重试",
       },
     });
   }
 
+  // Note: On Manhuagui, `#erroraudit_show` stays present in server-rendered R18 chapter HTML
+  // even when `Cookie: isAdult=1` is sent (the website removes it client-side via JS).
+  // Always attempt to extract `SMH.imgData` when `showR18` is enabled; only report R18 blocked
+  // if the image payload itself is genuinely missing/unparseable.
   try {
     return extractChapterImageData(html);
   } catch {
+    if (check.hasErrorAudit === true) {
+      throw flare.error({
+        code: "Remote",
+        message: {
+          key: "error.r18Blocked",
+          fallback: "R18 作品无法访问，当前 IP 可能被漫画柜屏蔽或开关尚未生效",
+        },
+      });
+    }
     throw flare.error({
       code: "InvalidResponse",
       message: {

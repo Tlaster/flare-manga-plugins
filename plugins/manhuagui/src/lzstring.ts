@@ -39,10 +39,7 @@ export function decompressFromBase64(input: string): string {
       dataPosition >>= 1;
       if (dataPosition === 0) {
         dataPosition = resetValue;
-        if (dataIndex >= length) {
-          throw new Error("Unexpected end of LZString stream");
-        }
-        dataVal = getBase64Value(input, dataIndex);
+        dataVal = dataIndex < length ? getBase64Value(input, dataIndex) : 0;
         dataIndex += 1;
       }
       bits |= (resb > 0 ? 1 : 0) * power;
@@ -71,7 +68,7 @@ export function decompressFromBase64(input: string): string {
   result.push(firstChar);
 
   while (true) {
-    if (dataIndex > length) {
+    if (dataIndex > length + 1) {
       throw new Error("LZString stream overflow");
     }
 

@@ -7,10 +7,12 @@ export interface ChapterImagePayload {
   m: string;
 }
 
-const PACKED_SCRIPT_REGEX =
-  /(?:window\[[^\]]+\]|eval)\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/;
+const WINDOW_PACKED_SCRIPT_REGEX =
+  /window\[[^\]]+\]\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
+const EVAL_PACKED_SCRIPT_REGEX =
+  /\beval\s*\(\s*(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
 const PACKED_SCRIPT_FALLBACK_REGEX =
-  /(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/;
+  /(\(?function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[dr]\s*\)\s*\{[\s\S]+?,\s*0\s*,\s*\{\s*\}\s*\)\)?)/g;
 const LZ_DICTIONARY_CALL_REGEX =
   /['"]([0-9A-Za-z+/=]+)['"]\[['"][^'"]+['"]\]\(['"][^'"]*['"]\)/;
 const PACKED_ARGS_REGEX =
@@ -138,16 +140,8 @@ function extractBalancedJsonObject(source: string): string {
   throw new Error("Unterminated JSON object in unpacked chapter script");
 }
 
-/**
- * Extracts Manhuagui's SMH.imgData({ path, files, sl: { e, m } }) payload from chapter HTML.
- */
-export function extractChapterImageData(html: string): ChapterImagePayload {
-  const packedMatch = PACKED_SCRIPT_REGEX.exec(html) ?? PACKED_SCRIPT_FALLBACK_REGEX.exec(html);
-  if (!packedMatch) {
-    throw new Error("Failed to locate packed chapter image script");
-  }
-
-  const unpacked = unpackDeanEdwards(packedMatch[1]);
+function parseCandidatePayload(packedScript: string): ChapterImagePayload {
+  const unpacked = unpackDeanEdwards(packedScript);
   const jsonText = extractBalancedJsonObject(unpacked);
 
   let parsed: unknown;
@@ -174,4 +168,43 @@ export function extractChapterImageData(html: string): ChapterImagePayload {
   }
 
   return { path, files, e, m };
+}
+
+/**
+ * Extracts Manhuagui's SMH.imgData({ path, files, sl: { e, m } }) payload from chapter HTML.
+ * Tries `window[...]` packed scripts first, then `eval(...)`, then bare packed functions so
+ * unrelated packed scripts earlier on the page cannot shadow the chapter image payload.
+ */
+export function extractChapterImageData(html: string): ChapterImagePayload {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const collect = (re: RegExp) => {
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(html)) !== null) {
+      const snippet = match[1];
+      if (snippet && !seen.has(snippet)) {
+        seen.add(snippet);
+        candidates.push(snippet);
+      }
+    }
+  };
+
+  collect(WINDOW_PACKED_SCRIPT_REGEX);
+  collect(EVAL_PACKED_SCRIPT_REGEX);
+  collect(PACKED_SCRIPT_FALLBACK_REGEX);
+
+  if (candidates.length === 0) {
+    throw new Error("Failed to locate packed chapter image script");
+  }
+
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      return parseCandidatePayload(candidate);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Failed to extract chapter image payload");
 }
