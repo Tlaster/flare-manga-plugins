@@ -1793,7 +1793,8 @@ ${summary}` },
           type: "timelinePage",
           pageId: "tag",
           title: { value: `${group.namespace}:${tag}` },
-          parameters: { namespace: group.namespace, tag }
+          parameters: { namespace: group.namespace, tag },
+          display: "Grid"
         }
       }))
     }));

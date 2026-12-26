@@ -1,9 +1,9 @@
 {
-  "$schema": "https://unpkg.com/flare-plugin-sdk@0.1.0-beta.14/skill/flare-plugin/manifest.schema.json",
+  "$schema": "https://unpkg.com/flare-plugin-sdk@0.1.0-beta.15/skill/flare-plugin/manifest.schema.json",
   "schemaVersion": 1,
   "apiVersion": 2,
   "id": "moe.tlaster.ehentai",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "defaultLocale": "zh-CN",
   "name": { "key": "plugin.name", "fallback": "E-Hentai / ExHentai" },
   "description": {

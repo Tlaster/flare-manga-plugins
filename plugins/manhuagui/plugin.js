@@ -1013,7 +1013,8 @@
             type: "timelinePage",
             pageId: "list",
             title: { value: name },
-            parameters: { slug }
+            parameters: { slug },
+            display: "Grid"
           }
         } : { name }
       );
@@ -1024,7 +1025,8 @@
         type: "timelinePage",
         pageId: "search",
         title: { value: name },
-        parameters: { query: name }
+        parameters: { query: name },
+        display: "Grid"
       }
     }));
     const tagGroups = [];

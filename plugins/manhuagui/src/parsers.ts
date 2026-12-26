@@ -736,6 +736,7 @@ export async function parseMangaDetailPage(
               pageId: "list",
               title: { value: name },
               parameters: { slug },
+              display: "Grid",
             },
           }
         : { name },
@@ -749,6 +750,7 @@ export async function parseMangaDetailPage(
       pageId: "search",
       title: { value: name },
       parameters: { query: name },
+      display: "Grid",
     },
   }));
 

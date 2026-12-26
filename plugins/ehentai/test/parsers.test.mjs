@@ -404,6 +404,7 @@ test("parses gallery detail, title preference, tagGroups, ascending versions wit
   assert.equal("pageCount" in manga.chapters[0], false);
   assert.equal(manga.chapters[1].id, "3009999/9999999999");
   assert.equal(manga.tagGroups[1].tags[0].target.type, "timelinePage");
+  assert.equal(manga.tagGroups[1].tags[0].target.display, "Grid");
   assert.deepEqual(manga.tagGroups[1].tags[0].target.parameters, { namespace: "artist", tag: "bob smith" });
   assert.equal(manga.actions[0].action, "Unbookmark");
   assert.equal(manga.actions[0].active, true);

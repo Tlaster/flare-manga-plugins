@@ -1,13 +1,13 @@
 # Flare Manga Plugins
 
-面向 Flare（Host API v2 / `flare-plugin-sdk@0.1.0-beta.14`）的漫画扩展源合集仓库，按 Flare 官方多插件仓库规范组织，每个插件位于独立子目录且运行时完全自包含。
+面向 Flare（Host API v2 / `flare-plugin-sdk@0.1.0-beta.15`）的漫画扩展源合集仓库，按 Flare 官方多插件仓库规范组织，每个插件位于独立子目录且运行时完全自包含。
 
 ## 包含插件
 
 | 插件目录 | Plugin ID | `manifest.version` | 支持站点 | Flare GitHub 安装链接 |
 | --- | --- | --- | --- | --- |
-| [`plugins/manhuagui`](plugins/manhuagui/README.md) | `moe.tlaster.manhuagui` | `0.1.0` | 漫画柜（主站 / 台湾站 / 备用镜像，免登录游客） | `https://github.com/Tlaster/flare-manga-plugins?path=/plugins/manhuagui` |
-| [`plugins/ehentai`](plugins/ehentai/README.md) | `moe.tlaster.ehentai` | `0.1.0` | E-Hentai（表站游客/账号）与 ExHentai（里站账号） | `https://github.com/Tlaster/flare-manga-plugins?path=/plugins/ehentai` |
+| [`plugins/manhuagui`](plugins/manhuagui/README.md) | `moe.tlaster.manhuagui` | `0.1.2` | 漫画柜（主站 / 台湾站 / 备用镜像，免登录游客） | `https://github.com/Tlaster/flare-manga-plugins?path=/plugins/manhuagui` |
+| [`plugins/ehentai`](plugins/ehentai/README.md) | `moe.tlaster.ehentai` | `0.1.2` | E-Hentai（表站游客/账号）与 ExHentai（里站账号） | `https://github.com/Tlaster/flare-manga-plugins?path=/plugins/ehentai` |
 
 ## 开发、测试与打包
 
@@ -17,7 +17,7 @@
 npm install
 npm run check     # 对全部插件执行 TypeScript 严格检查
 npm run build     # 重新构建全部插件的 plugin.js
-npm test          # 构建并运行全部插件测试（含 beta.14 Schema 校验）
+npm test          # 构建并运行全部插件测试（含 beta.15 Schema 校验）
 npm run package   # 为每个插件生成独立 plugin.fpp（位于各自插件目录内）
 ```
 

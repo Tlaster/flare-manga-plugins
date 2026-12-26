@@ -487,6 +487,7 @@ export function mapGalleryDetailToManga(
         pageId: "tag",
         title: { value: `${group.namespace}:${tag}` },
         parameters: { namespace: group.namespace, tag },
+        display: "Grid",
       },
     })),
   }));

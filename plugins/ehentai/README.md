@@ -1,6 +1,6 @@
 # Flare E-Hentai / ExHentai Plugin
 
-独立开发的 Flare 漫画源插件（`moe.tlaster.ehentai`），基于 `flare-plugin-sdk@0.1.0-beta.14`（Host API v2），单插件同时支持 **E-Hentai（表站，含游客）** 与 **ExHentai（里站）**。
+独立开发的 Flare 漫画源插件（`moe.tlaster.ehentai`），基于 `flare-plugin-sdk@0.1.0-beta.15`（Host API v2），单插件同时支持 **E-Hentai（表站，含游客）** 与 **ExHentai（里站）**。
 
 ## 核心能力与映射
 

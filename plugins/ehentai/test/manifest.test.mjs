@@ -23,7 +23,7 @@ function collectManifestKeys(node, out = new Set()) {
   return out;
 }
 
-test("manifest.json validates strictly against flare-plugin-sdk@0.1.0-beta.14 schema", () => {
+test("manifest.json validates strictly against flare-plugin-sdk@0.1.0-beta.15 schema", () => {
   const schemaPath = fileURLToPath(
     import.meta.resolve("flare-plugin-sdk/skill/flare-plugin/manifest.schema.json"),
   );

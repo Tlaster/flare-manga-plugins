@@ -741,7 +741,10 @@ test("manga.detail handles chapter ordering, groups, tags, and R18 __VIEWSTATE t
   assert.deepEqual(detail.authors, ["尾田荣一郎"]);
   assert.equal(detail.tagGroups.length, 2);
   assert.equal(detail.tagGroups[0].tags[0].target.pageId, "list");
+  assert.equal(detail.tagGroups[0].tags[0].target.display, "Grid");
   assert.equal(detail.tagGroups[0].tags[0].target.parameters.slug, "rexue");
+  assert.equal(detail.tagGroups[1].tags[0].target.pageId, "search");
+  assert.equal(detail.tagGroups[1].tags[0].target.display, "Grid");
   assert.equal(detail.chapterGroups.length, 2);
   assert.equal(detail.chapterGroups[0].title.value, "单话");
   // Ascending reading order: 201 -> 202 -> 203 -> 204

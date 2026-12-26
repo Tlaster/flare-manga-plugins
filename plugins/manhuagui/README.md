@@ -1,6 +1,6 @@
 # Flare Manhuagui Plugin（漫画柜）
 
-面向 **Flare Plugin API v2**（`flare-plugin-sdk@0.1.0-beta.14`）的漫画柜（Manhuagui）只读漫画源插件，支持跨平台（Android、iOS、原生 macOS、Compose Desktop）免登录游客浏览与阅读。
+面向 **Flare Plugin API v2**（`flare-plugin-sdk@0.1.0-beta.15`）的漫画柜（Manhuagui）只读漫画源插件，支持跨平台（Android、iOS、原生 macOS、Compose Desktop）免登录游客浏览与阅读。
 
 ## 功能与能力映射
 
